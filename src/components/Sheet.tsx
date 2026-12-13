@@ -35,6 +35,7 @@ export function Sheet({
   onClose,
   children,
   footer,
+  actions,
   fill = false,
 }: {
   visible: boolean;
@@ -42,6 +43,8 @@ export function Sheet({
   onClose: () => void;
   children: ReactNode;
   footer?: ReactNode;
+  /** 標題列右邊、叉叉左邊的小按鈕（例如編輯） */
+  actions?: ReactNode;
   /** 固定大小：佔滿整個畫面、四周留一圈 16 的空隙，不會隨內容多寡變高變矮 */
   fill?: boolean;
 }) {
@@ -144,10 +147,15 @@ export function Sheet({
               <View ref={headRef} style={s.handle}>
                 <View style={s.grabber} />
                 <View style={s.head}>
-                  <Text style={s.title}>{title}</Text>
-                  <Pressable onPress={dismiss} hitSlop={12} style={s.close} accessibilityLabel="關閉">
-                    <Ionicons name="close" size={20} color={C.sub} />
-                  </Pressable>
+                  <Text style={[s.title, s.titleGrow]} numberOfLines={1}>
+                    {title}
+                  </Text>
+                  <View style={s.headBtns}>
+                    {actions}
+                    <Pressable onPress={dismiss} hitSlop={12} style={s.close} accessibilityLabel="關閉">
+                      <Ionicons name="close" size={20} color={C.sub} />
+                    </Pressable>
+                  </View>
                 </View>
               </View>
             </GestureDetector>
@@ -198,6 +206,8 @@ const s = themed(() => ({
     paddingBottom: 8,
   },
   title: { fontSize: 22, fontFamily: F.display, color: C.ink },
+  titleGrow: { flexShrink: 1, marginRight: 10 },
+  headBtns: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   body: { paddingHorizontal: 20 },
   footer: { flexDirection: 'row', gap: 10, paddingHorizontal: 20, paddingTop: 12 },
 }));
