@@ -2,6 +2,7 @@ import { createHmac, timingSafeEqual } from 'node:crypto';
 
 import { cert, getApps, initializeApp } from 'firebase-admin/app';
 import { FieldValue, getFirestore, Timestamp } from 'firebase-admin/firestore';
+import sharp from 'sharp';
 
 /**
  * Vercel Function：POST /api/line-webhook（LINE 官方帳號 Messaging API 頻道的 Webhook URL）
@@ -18,6 +19,8 @@ import { FieldValue, getFirestore, Timestamp } from 'firebase-admin/firestore';
  *    - 群組綁了好幾個公布欄：跳按鈕選要記到哪一個
  *    - 作者：貼的人用 LINE 登入過、而且是這個公布欄的成員 → 用他的身分；不是的話用他的 LINE 名字（作者 id 是 line:{LINE 使用者 ID}，
  *      只有房主能改、刪）
+ *    - 在群組裡「回覆」一張照片、寫「公告」「記事」（後面可以加說明）→ 連照片一起記成便利貼的照片。
+ *      只拿得到官方帳號在群組裡之後傳的照片（LINE 只把那些照片給官方帳號）
  *    - 記好後推播給公布欄的成員（公告跳通知、有日期的記事只悄悄更新小工具，跟在 App 裡新增一樣）
  * 回覆訊息（reply）不算進官方帳號每月的訊息則數，所以機器人只用回覆、不主動推。
  * 官方帳號被踢出群組時不用特別處理：/api/join 問不到那個群組，就會改走申請；之後也收不到那個群組的訊息。
@@ -28,7 +31,7 @@ import { FieldValue, getFirestore, Timestamp } from 'firebase-admin/firestore';
  * 伺服器專用的資料（Firestore 規則全部擋掉，只有這裡用 firebase-admin 讀寫）：
  *   groups/{邀請碼}/lineGroups/{LINE 群組 ID}  boundAt, boundBy（/api/join 用）
  *   lineGroupBoards/{LINE 群組 ID}             gids（反查：這個群組綁了哪些公布欄；舊的綁定第一次用到時補上）
- *   lineDrafts/{id}                            等人按按鈕的訊息：text, kind, gids, lineGroupId, lineUserId, createdAt
+ *   lineDrafts/{id}                            等人按按鈕的訊息：text, kind, gids, lineGroupId, lineUserId, photo, createdAt
  *
  * 環境變數（Vercel 專案設定；是機密，不能用 EXPO_PUBLIC_ 開頭、不能進 git）：
  *   FIREBASE_SERVICE_ACCOUNT  Firebase 服務帳戶金鑰（跟 /api/line-login 同一份）
@@ -56,6 +59,8 @@ const DRAFT_TTL = 24 * 60 * 60 * 1000;
 /** App 的便利貼底色（src/lib/types.ts 的 NOTE_COLORS[0]）；公告是白底（BoardScreen 的 startNote） */
 const NOTE_COLOR = '#FFF1B8';
 const ANNOUNCE_COLOR = '#FFFFFF';
+/** 照片最長邊、JPEG 品質：跟 App 便利貼附照片一樣（src/lib/images.ts 的 PHOTO_SIDE） */
+const PHOTO_SIDE = 720;
 
 interface ServiceAccount {
   projectId: string;
@@ -106,11 +111,12 @@ const PREFIX = /^\s*[#＃]?\s*[【[「(（]?\s*(緊急公告|公告|記事)(?![�
  * 群組裡的一則文字訊息要不要記到公布欄。
  * 沒寫開頭的，要認得出「日期」才問（只有「下午」「3點」這種時間太常出現在閒聊裡），太短、太長的也不問
  */
-export function readCommand(message: string, now: number): Command | null {
+export function readCommand(message: string, now: number, withPhoto = false): Command | null {
   const m = message.match(PREFIX);
   if (m) {
     const text = message.slice(m[0].length).trim().slice(0, MAX_TEXT);
-    if (!text) return null;
+    // 回覆照片時只寫「公告」也可以（記照片就好）
+    if (!text && !withPhoto) return null;
     return { action: 'save', kind: m[1] === '緊急公告' ? 'urgent' : m[1] === '公告' ? 'important' : 'note', text };
   }
   const text = message.trim();
@@ -194,6 +200,30 @@ async function lineName(lineGroupId: string, lineUserId: string, botToken: strin
   if (!res?.ok) return null;
   const body: unknown = await res.json().catch(() => null);
   return isRecord(body) ? str(body.displayName) : null;
+}
+
+/**
+ * 回覆的那則訊息是照片的話，拿下來壓成 data URL（跟 App 的便利貼照片一樣）；不是照片、拿不到就是 null。
+ * 只有使用者在群組裡傳的照片拿得到（官方帳號進群組之前的、別的機器人傳的都拿不到）
+ */
+async function quotedPhoto(messageId: string, botToken: string) {
+  if (!/^\d{1,30}$/.test(messageId)) return null;
+  const res = await fetch(`https://api-data.line.me/v2/bot/message/${messageId}/content`, {
+    headers: { Authorization: `Bearer ${botToken}` },
+  }).catch(() => null);
+  if (!res?.ok || !res.headers.get('content-type')?.startsWith('image/')) return null;
+  try {
+    const jpeg = await sharp(Buffer.from(await res.arrayBuffer()))
+      .rotate() // 照手機拍的方向轉正
+      .resize({ width: PHOTO_SIDE, height: PHOTO_SIDE, fit: 'inside', withoutEnlargement: true })
+      .flatten({ background: '#FFFFFF' }) // 透明的 PNG 轉 JPEG 不要變黑底
+      .jpeg({ quality: 70 })
+      .toBuffer();
+    return `data:image/jpeg;base64,${jpeg.toString('base64')}`;
+  } catch (err) {
+    console.warn('照片轉檔失敗', err);
+    return null;
+  }
 }
 
 // ───────────────────────────── 綁定 ─────────────────────────────
@@ -340,13 +370,14 @@ async function saveItem(
   text: string,
   from: { lineGroupId: string; lineUserId: string },
   botToken: string,
+  photo: string | null = null,
 ) {
   const now = Date.now();
   const { dueAt, endAt } = whenOf(text, now);
   const announce = kind !== 'note';
   const [author, place] = await Promise.all([
     authorOf(db, board.gid, from.lineGroupId, from.lineUserId, botToken),
-    placeNew(db, board.gid, announce ? 300 : 220, announce ? 220 : 200),
+    placeNew(db, board.gid, announce || photo ? 300 : 220, photo ? 320 : announce ? 220 : 200),
   ]);
   // 欄位跟 App 新增便利貼一樣（src/lib/repo.ts 的 addItem、BoardScreen 的 startNote）
   await db
@@ -359,7 +390,7 @@ async function saveItem(
       text,
       color: announce ? ANNOUNCE_COLOR : NOTE_COLOR,
       fontSize: 20,
-      photos: [],
+      photos: photo ? [photo] : [],
       carousel: false,
       files: [],
       tasks: [],
@@ -373,17 +404,20 @@ async function saveItem(
       createdAt: FieldValue.serverTimestamp(),
       ackBy: {},
     });
-  const title = titleOf(text);
+  const title = titleOf(text) || '照片';
   // 要等推播送完：Vercel 回應之後函式就可能被暫停。推播失敗不算記錄失敗
   await notifyMembers(db, board.gid, author.authorId, { kind, title, dueAt, authorName: author.authorName, boardName: board.name }).catch(
     (err) => console.warn('推播失敗', err),
   );
   const when = whenLabel(dueAt, endAt);
-  return `✅ 已記到「${board.name}」的${kindLabel(kind)}：${title}${when ? `\n📅 ${when}` : ''}`;
+  return `✅ 已記到「${board.name}」的${kindLabel(kind)}：${photo ? '📷 ' : ''}${title}${when ? `\n📅 ${when}` : ''}`;
 }
 
 /** 先存起來，等人按按鈕（postback 的 data 最多 300 字，放不下內容） */
-async function saveDraft(db: Db, draft: { text: string; kind: Kind | null; gids: string[]; lineGroupId: string; lineUserId: string }) {
+async function saveDraft(
+  db: Db,
+  draft: { text: string; kind: Kind | null; gids: string[]; lineGroupId: string; lineUserId: string; photo: string | null },
+) {
   const ref = await db.collection('lineDrafts').add({ ...draft, createdAt: FieldValue.serverTimestamp() });
   return ref.id;
 }
@@ -402,7 +436,13 @@ const boardButtons = (draftId: string, boards: Board[], kind: Kind | null): Quic
 
 const NOT_BOUND = '這個群組還沒綁定公布欄 🙏\n請房主在 App 的「邀請」複製邀請連結，貼到這個群組就會綁定。';
 
-async function onText(db: Db, text: string, from: { lineGroupId: string; lineUserId: string | null }, replyToken: string, botToken: string) {
+async function onText(
+  db: Db,
+  text: string,
+  from: { lineGroupId: string; lineUserId: string | null; quotedId: string | null },
+  replyToken: string,
+  botToken: string,
+) {
   // 貼的人的 LINE 使用者 ID（電腦版 LINE 有時候沒有，就沒辦法確認是不是房主、也不知道作者是誰）
   const lineUserId = from.lineUserId;
   if (!lineUserId) return;
@@ -420,21 +460,29 @@ async function onText(db: Db, text: string, from: { lineGroupId: string; lineUse
   // 貼邀請連結的訊息不當成要記的內容
   if (text.match(INVITE_LINK)) return;
 
-  const command = readCommand(text, Date.now());
+  const command = readCommand(text, Date.now(), !!from.quotedId);
   if (!command) return;
   const boards = await boardsOf(db, from.lineGroupId);
   if (!boards.length) return command.action === 'save' ? reply(replyToken, NOT_BOUND, botToken) : undefined;
 
+  // 回覆照片：連照片一起記（回覆的是文字、拿不到照片就只記文字）
+  const photo = from.quotedId ? await quotedPhoto(from.quotedId, botToken) : null;
+  if (command.action === 'save' && !command.text && !photo) {
+    return reply(replyToken, '拿不到那張照片 🙏\n我只看得到加進群組之後傳的照片，請重新傳一次照片再回覆「公告」。', botToken);
+  }
+
   if (command.action === 'save') {
-    if (boards.length === 1) return reply(replyToken, await saveItem(db, boards[0], command.kind, command.text, sender, botToken), botToken);
-    const id = await saveDraft(db, { text: command.text, kind: command.kind, gids: boards.map((b) => b.gid), ...sender });
+    if (boards.length === 1) {
+      return reply(replyToken, await saveItem(db, boards[0], command.kind, command.text, sender, botToken, photo), botToken);
+    }
+    const id = await saveDraft(db, { text: command.text, kind: command.kind, gids: boards.map((b) => b.gid), ...sender, photo });
     return reply(replyToken, `要記到哪個公布欄的${kindLabel(command.kind)}？`, botToken, boardButtons(id, boards, command.kind));
   }
 
   // 沒寫開頭、認得出日期：問一下
   const { dueAt, endAt } = whenOf(command.text, Date.now());
-  const id = await saveDraft(db, { text: command.text, kind: null, gids: boards.map((b) => b.gid), ...sender });
-  const ask = `📅 ${whenLabel(dueAt, endAt)}　${titleOf(command.text)}\n要記到公布欄嗎？`;
+  const id = await saveDraft(db, { text: command.text, kind: null, gids: boards.map((b) => b.gid), ...sender, photo });
+  const ask = `📅 ${whenLabel(dueAt, endAt)}　${photo ? '📷 ' : ''}${titleOf(command.text)}\n要記到公布欄嗎？`;
   if (boards.length > 1) return reply(replyToken, ask, botToken, boardButtons(id, boards, null));
   const g = boards[0].gid;
   return reply(replyToken, ask, botToken, [
@@ -466,16 +514,17 @@ async function onPostback(db: Db, data: string, lineGroupId: string, replyToken:
 
   const created = draft.createdAt instanceof Timestamp ? draft.createdAt.toMillis() : 0;
   const text = str(draft.text);
+  const photo = str(draft.photo);
   const lineUserId = str(draft.lineUserId);
   const gids: unknown[] = Array.isArray(draft.gids) ? draft.gids : [];
   const gid = p.get('g');
   const kind = KINDS.find((k) => k === p.get('k'));
-  if (!text || !lineUserId || !gid || !gids.includes(gid) || !kind) return;
+  if (text === null || (!text && !photo) || !lineUserId || !gid || !gids.includes(gid) || !kind) return;
   if (Date.now() - created > DRAFT_TTL) return reply(replyToken, '這則太久以前了，請重新貼一次 🙏', botToken);
   // 按的時候公布欄可能已經解除綁定、被刪掉
   const board = (await boardsOf(db, lineGroupId)).find((b) => b.gid === gid);
   if (!board) return reply(replyToken, NOT_BOUND, botToken);
-  return reply(replyToken, await saveItem(db, board, kind, text, { lineGroupId, lineUserId }, botToken), botToken);
+  return reply(replyToken, await saveItem(db, board, kind, text, { lineGroupId, lineUserId }, botToken, photo), botToken);
 }
 
 async function handle(db: Db, event: Record<string, unknown>, botToken: string) {
@@ -489,7 +538,8 @@ async function handle(db: Db, event: Record<string, unknown>, botToken: string) 
       '大家好！我是公布欄小幫手 📌\n' +
       '① 房主把公布欄的邀請連結貼到這個群組，就會綁定；群組裡的人點連結就能直接加入，不用等房主同意\n' +
       '② 綁定後，訊息開頭寫「公告」或「記事」就會記到公布欄，例如：\n公告 12/20 下午3點 家長會\n' +
-      '③ 提到日期的訊息，我會問要不要記下來';
+      '③ 提到日期的訊息，我會問要不要記下來\n' +
+      '④ 回覆一張照片、寫「公告」或「記事」，照片也會記到公布欄';
     return reply(replyToken, hello, botToken);
   }
 
@@ -502,7 +552,8 @@ async function handle(db: Db, event: Record<string, unknown>, botToken: string) 
   const message = isRecord(event.message) ? event.message : {};
   const text = str(message.text);
   if (event.type !== 'message' || message.type !== 'text' || !text) return;
-  return onText(db, text, { lineGroupId, lineUserId: str(source.userId) }, replyToken, botToken);
+  // 在群組裡「回覆」某則訊息時才有 quotedMessageId
+  return onText(db, text, { lineGroupId, lineUserId: str(source.userId), quotedId: str(message.quotedMessageId) }, replyToken, botToken);
 }
 
 export async function POST(request: Request) {

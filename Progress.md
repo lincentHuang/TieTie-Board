@@ -39,3 +39,4 @@
 - 2026-12-13：建立 LINE 官方帳號「貼貼公布欄」（@610kirib，Provider lincentGO，跟 LINE 登入頻道同一個），啟用 Messaging API、Webhook 指向 /api/line-webhook、允許加入群組、關自動回應與歡迎訊息；Vercel 設好 LINE_BOT_* 後 Verify 成功
 - 2026-12-13：LINE 機器人也認得沒有連結、只有「邀請碼：XXXXXX」的邀請文字來綁定群組（App 版沒設 LIFF ID 時邀請只有邀請碼）（api/line-webhook.ts、scripts/test-line-bot.ts）
 - 2026-12-13：EAS preview 環境補上 EXPO_PUBLIC_LIFF_ID（App 版邀請訊息才會帶 LINE 連結），發布 OTA 更新到 preview channel（Android，runtime 435a8b1，update group 706b5d36）；機器人修正推上 main（c7421cf）並部署
+- 2026-12-13：LINE 機器人支援在群組回覆照片寫「公告／記事」，照片縮成 720px 記成便利貼照片（api/line-webhook.ts、scripts/test-line-bot.ts、加裝 sharp）

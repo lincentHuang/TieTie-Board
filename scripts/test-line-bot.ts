@@ -25,6 +25,7 @@ assert.deepEqual(readCommand('公告：記得帶便當', NOW), { action: 'save',
 assert.deepEqual(readCommand('記事 買牛奶', NOW), { action: 'save', kind: 'note', text: '買牛奶' });
 assert.deepEqual(readCommand('#公告 週五大掃除', NOW), { action: 'save', kind: 'important', text: '週五大掃除' });
 assert.equal(readCommand('公告', NOW), null, '只有開頭沒有內容');
+assert.deepEqual(readCommand('公告', NOW, true), { action: 'save', kind: 'important', text: '' }, '回覆照片只寫「公告」');
 assert.equal(readCommand('公告欄怎麼用', NOW), null, '「公告欄」「記事本」不是開頭');
 assert.equal(readCommand('記事本放哪', NOW), null);
 assert.deepEqual(readCommand('12月20號要繳學費', NOW), { action: 'ask', text: '12月20號要繳學費' });
@@ -62,6 +63,9 @@ process.env.FIREBASE_SERVICE_ACCOUNT = JSON.stringify({ project_id: 'demo-bullet
 const replies: { text: string; quick: string[] }[] = [];
 const pushes: unknown[] = [];
 const realFetch = globalThis.fetch;
+// 群組裡傳過的照片（訊息 ID 111）：一張很大的照片，記下來要縮到 720
+const sharp = (await import('sharp')).default;
+const bigPhoto = await sharp({ create: { width: 3000, height: 2000, channels: 3, background: '#3366CC' } }).jpeg().toBuffer();
 globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
   const url = String(input instanceof Request ? input.url : input);
   if (url.includes('api.line.me/v2/bot/message/reply')) {
@@ -71,6 +75,10 @@ globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) =>
     return Response.json({});
   }
   if (url.includes('api.line.me/v2/bot/group/')) return Response.json({ displayName: '阿姨' });
+  if (url === 'https://api-data.line.me/v2/bot/message/111/content') {
+    return new Response(new Uint8Array(bigPhoto), { headers: { 'content-type': 'image/jpeg' } });
+  }
+  if (url.startsWith('https://api-data.line.me/')) return Response.json({ message: 'Not found' }, { status: 404 });
   if (url.includes('exp.host')) {
     pushes.push(...JSON.parse(String(init?.body)));
     return Response.json({ data: [] });
@@ -83,8 +91,8 @@ const send = async (events: unknown[], signature?: string) => {
   const sig = signature ?? createHmac('sha256', SECRET).update(raw).digest('base64');
   return bot.POST(new Request('http://localhost/api/line-webhook', { method: 'POST', body: raw, headers: { 'x-line-signature': sig } }));
 };
-const textEvent = (text: string, userId = 'Uowner', groupId = 'Cgroup1') => ({
-  type: 'message', replyToken: 'r', source: { type: 'group', groupId, userId }, message: { type: 'text', text },
+const textEvent = (text: string, userId = 'Uowner', groupId = 'Cgroup1', quotedMessageId?: string) => ({
+  type: 'message', replyToken: 'r', source: { type: 'group', groupId, userId }, message: { type: 'text', text, quotedMessageId },
 });
 const postback = (data: string, groupId = 'Cgroup1') => ({ type: 'postback', replyToken: 'r', source: { type: 'group', groupId, userId: 'Uother' }, postback: { data } });
 
@@ -161,6 +169,22 @@ const other = last().quick.find((q) => q.includes('k=note'))!;
 await send([postback(other, 'Cgroup2')]);
 assert.equal((await items('AAAAAA')).length, 3);
 
+// 回覆照片寫「公告」：照片縮小後記成便利貼的照片
+await send([textEvent('公告', 'Uowner', 'Cgroup1', '111')]);
+assert.match(last().text, /已記到「我家」的公告：📷 照片/);
+const withPhoto = (await items('AAAAAA')).find((x) => x.photos.length)!;
+assert.equal(withPhoto.text, '');
+assert.equal(withPhoto.priority, 'important');
+const meta = await sharp(Buffer.from(withPhoto.photos[0].split(',')[1], 'base64')).metadata();
+assert.deepEqual([meta.format, meta.width, meta.height], ['jpeg', 720, 480]);
+// 拿不到的照片（官方帳號進群組前的）：說一聲，不記
+await send([textEvent('公告', 'Uowner', 'Cgroup1', '999')]);
+assert.match(last().text, /拿不到那張照片/);
+// 回覆文字訊息、有寫內容：照常記文字
+await send([textEvent('記事 回覆別人也行', 'Uowner', 'Cgroup1', '999')]);
+assert.match(last().text, /已記到「我家」的記事：回覆別人也行/);
+assert.equal((await items('AAAAAA')).length, 5);
+
 // 綁第二個公布欄：寫公告要選公布欄
 // 沒有連結、只有邀請碼的邀請文字也能綁定
 await send([textEvent('一起加入「班級」公布欄！打開「貼貼公布欄」App 選「加入群組」，輸入邀請碼：BBBBBB')]);
@@ -173,6 +197,12 @@ assert.match(last().text, /已記到「班級」的緊急公告：颱風停課/)
 const urgent = (await items('BBBBBB'))[0];
 assert.equal(urgent.priority, 'urgent');
 assert.equal(urgent.color, '#FFFFFF');
+
+// 兩個公布欄時回覆照片：選好公布欄後照片也記上去
+await send([textEvent('記事 12/30 收據', 'Uowner', 'Cgroup1', '111')]);
+await send([postback(last().quick.find((q) => q.includes('g=BBBBBB'))!)]);
+assert.match(last().text, /已記到「班級」的記事：📷 12\/30 收據/);
+assert.equal((await items('BBBBBB')).find((x) => x.text === '12/30 收據')!.photos.length, 1);
 
 // 舊的綁定（沒有反查表）也找得到
 await db.doc('lineGroupBoards/Cgroup1').delete();
