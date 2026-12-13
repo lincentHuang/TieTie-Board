@@ -95,6 +95,14 @@ service cloud.firestore {
       allow read, write: if false;
     }
 
+    // LINE 群組 → 綁了哪些公布欄（反查表）、等人按按鈕才記到公布欄的群組訊息：只有 /api/line-webhook 能讀寫
+    match /lineGroupBoards/{lineGroupId} {
+      allow read, write: if false;
+    }
+    match /lineDrafts/{draftId} {
+      allow read, write: if false;
+    }
+
     // 帳號上記的公布欄清單（換手機、換電腦登入同一個帳號也找得回來）：只有自己能讀寫。
     // 只是索引，寫了別人的邀請碼也讀不到那個公布欄（還是看 members）
     match /users/{uid} {

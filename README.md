@@ -58,7 +58,7 @@
 | 頭像 | 每個人只能改自己的，而且只能是 LINE / Google 大頭貼網址（`profile.line-scdn.net`、`lh3.googleusercontent.com`） |
 | 加入公布欄（新增成員） | 只有房主（建立的人）；LINE 群組成員由伺服器（`/api/join`）確認後加入 |
 | 加入申請（`joinRequests`） | 每個人只能用自己的名義送、可以收回；只有房主看得到全部、可以同意或拒絕 |
-| LINE 帳號對照表（`lineAccounts`）、綁定的 LINE 群組（`lineGroups`） | 只有伺服器能讀寫 |
+| LINE 帳號對照表（`lineAccounts`）、綁定的 LINE 群組（`lineGroups`、`lineGroupBoards`）、等人按按鈕的群組訊息（`lineDrafts`） | 只有伺服器能讀寫 |
 | 我的公布欄清單（`users/{uid}`） | 只有自己能讀寫；只是索引，讀不讀得到公布欄還是看是不是成員 |
 
 規則在 `firestore.rules`。
@@ -269,6 +269,25 @@ npx expo run:android   # 需要 Android Studio
 - 匿名建立的公布欄，換成「別台裝置用過的 Google 帳號」時，房主身分不會跟著搬（換成 LINE 帳號會）；這時要用原本的身分處理申請
 - App 要更新到這一版，舊版加入時會被新規則擋下
 
+#### 從 LINE 群組記到公布欄
+
+綁定好的群組裡，所有人都可以用訊息把東西記到公布欄（同一個官方帳號，每個群組記到自己綁定的公布欄）：
+
+| 群組裡傳 | 結果 |
+|---|---|
+| `公告 12/20 下午3點 家長會` | 記成**重要公告**（大家要按「我知道了」），日期時間自動認出來，推播通知成員 |
+| `緊急公告 明天停水`、`【公告】…`、`公告：…` | `緊急公告` 記成緊急公告；括號、冒號都可以 |
+| `記事 買牛奶` | 記成一般便利貼（有日期的會悄悄更新小工具） |
+| `12月25號要繳學費`（沒寫開頭、但有日期） | 機器人回一句附按鈕：「記成記事／記成公告／不用了」，按了才記 |
+
+- 只寫時間沒寫日期（「下午去買菜」）、「公告欄」「記事本」這種不會觸發
+- 群組綁了好幾個公布欄：跳按鈕選要記到哪一個
+- 作者：用 LINE 登入過、是那個公布欄成員的人，用他在公布欄上的身分；其他人用 LINE 名字（只有房主能改、刪）
+- 只用回覆訊息，不算進官方帳號的每月訊息則數
+- 等人按的訊息存在 `lineDrafts`（24 小時內有效），群組 → 公布欄的反查表在 `lineGroupBoards`；兩個都只有伺服器能讀寫
+- 測試：`node scripts/test-line-bot.ts`（訊息解讀）；先 `npm run emulators` 再 `FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 node scripts/test-line-bot.ts`（整套流程，LINE／推播 API 用假的）
+- 這一版不用改 LINE 後台設定；舊的綁定第一次用到時會自動補反查表
+
 ### Google 登入（備案）
 
 用 Firebase 內建的 Google 登入（免費方案就能用），不需要伺服器。
@@ -371,7 +390,7 @@ src/lib/                  共用基礎：Firebase、資料存取（repo.ts）、
 api/line-login.ts         Vercel Function：驗證 LINE 登入，發 Firebase 登入憑證
 api/oauth.ts              Vercel Function：手機 App 用系統瀏覽器登入 LINE / Google（轉到登入頁、帶 code 回 App、換 ID token）
 api/join.ts               Vercel Function：LINE 群組成員點邀請連結時，確認後直接加入（免審核）
-api/line-webhook.ts       Vercel Function：LINE 官方帳號的 Webhook，房主貼邀請連結時綁定群組
+api/line-webhook.ts       Vercel Function：LINE 官方帳號的 Webhook，房主貼邀請連結時綁定群組；群組訊息開頭寫「公告／記事」或提到日期時記到公布欄
 firestore.rules           資料庫權限規則
 .github/workflows/        GitHub Actions：推到 main 時自動上傳權限規則（deploy-rules.yml）
 public/                   網頁版的 HTML 範本、PWA 設定（manifest.json）與圖示、Android App Links 的 .well-known/assetlinks.json

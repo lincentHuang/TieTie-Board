@@ -35,3 +35,4 @@
 - 2026-11-24：推上 main（8b2cba9），網頁版 Vercel 部署完成；EAS 建置 Android APK versionCode 13（含自動更新與小工具只列未讀）。versionCode 12 因本機 masked-view 的 AndroidManifest.xml 被手改、fingerprint 與 EAS 不一致而失敗，已還原原版檔案；發布 GitHub Release android-v1.0.0-13
 - 2026-11-24：小工具改成未讀公告在上、已讀的排在下方（淡色、打勾），已完成（封存）的公告不顯示（src/features/widgets/widget-data.ts、BoardWidget.tsx、android/BoardAndroidWidget.tsx）
 - 2026-11-24：發布 OTA 更新到 preview channel（Android，runtime 435a8b1，對應 versionCode 13），update group 6b5a0298
+- 2026-12-13：LINE 官方帳號可以從群組記到公布欄：開頭「公告／緊急公告／記事」直接記（自動認日期、推播成員），提到日期的訊息跳按鈕問要不要記，群組綁多個公布欄時選要記哪個；加測試腳本（模擬器整套跑過）（api/line-webhook.ts、firestore.rules、scripts/test-line-bot.ts、README.md）
