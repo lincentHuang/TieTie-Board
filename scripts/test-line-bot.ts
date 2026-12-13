@@ -162,7 +162,9 @@ await send([postback(other, 'Cgroup2')]);
 assert.equal((await items('AAAAAA')).length, 3);
 
 // 綁第二個公布欄：寫公告要選公布欄
-await send([textEvent('https://liff.line.me/x?join=BBBBBB')]);
+// 沒有連結、只有邀請碼的邀請文字也能綁定
+await send([textEvent('一起加入「班級」公布欄！打開「貼貼公布欄」App 選「加入群組」，輸入邀請碼：BBBBBB')]);
+assert.match(last().text, /「班級」公布欄綁定/);
 await send([textEvent('緊急公告 颱風停課')]);
 assert.match(last().text, /要記到哪個公布欄的緊急公告/);
 const toClass = last().quick.find((q) => q.includes('g=BBBBBB'))!;

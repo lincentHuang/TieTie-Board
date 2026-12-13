@@ -43,8 +43,11 @@ const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'obj
 
 const str = (v: unknown) => (typeof v === 'string' ? v : null);
 
-/** 邀請連結 https://liff.line.me/{LIFF ID}?join=邀請碼（src/lib/line.ts 的 lineInviteLink） */
-const INVITE_LINK = /[?&]join=([A-Z0-9]{6})\b/g;
+/**
+ * 邀請連結 https://liff.line.me/{LIFF ID}?join=邀請碼（src/lib/line.ts 的 lineInviteLink），
+ * 或沒有連結的邀請文字「…輸入邀請碼：KG82N5」（src/features/board/InviteSheet.tsx；App 沒設 LIFF ID 時只有這個）
+ */
+const INVITE_LINK = /(?:[?&]join=|邀請碼\s*[:：]?\s*)([A-Z0-9]{6})(?![A-Za-z0-9])/g;
 
 /** 一則最多記幾個字（太長的多半是轉貼的長文，截掉） */
 const MAX_TEXT = 2000;

@@ -37,3 +37,4 @@
 - 2026-11-24：發布 OTA 更新到 preview channel（Android，runtime 435a8b1，對應 versionCode 13），update group 6b5a0298
 - 2026-12-13：LINE 官方帳號可以從群組記到公布欄：開頭「公告／緊急公告／記事」直接記（自動認日期、推播成員），提到日期的訊息跳按鈕問要不要記，群組綁多個公布欄時選要記哪個；加測試腳本（模擬器整套跑過）（api/line-webhook.ts、firestore.rules、scripts/test-line-bot.ts、README.md）
 - 2026-12-13：建立 LINE 官方帳號「貼貼公布欄」（@610kirib，Provider lincentGO，跟 LINE 登入頻道同一個），啟用 Messaging API、Webhook 指向 /api/line-webhook、允許加入群組、關自動回應與歡迎訊息；Vercel 設好 LINE_BOT_* 後 Verify 成功
+- 2026-12-13：LINE 機器人也認得沒有連結、只有「邀請碼：XXXXXX」的邀請文字來綁定群組（App 版沒設 LIFF ID 時邀請只有邀請碼）（api/line-webhook.ts、scripts/test-line-bot.ts）
