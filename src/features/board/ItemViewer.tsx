@@ -32,7 +32,7 @@ export type EditAccess = 'edit' | 'ask' | 'waiting';
 
 /**
  * 檢視模式（點兩下卡片）：完整的內容、照片、附件、誰看過了。
- * 內容只是看，不會不小心改到；要改的話按下面的「編輯」（作者本人也一樣）。
+ * 內容只是看，不會不小心改到；要改的話按左下角的編輯圖示（作者本人也一樣）。
  * 狀態、待辦打勾大家都可以直接在這裡改
  */
 export function ItemViewer({
@@ -93,7 +93,8 @@ export function ItemViewer({
       onClose={onClose}
       footer={
         <>
-          <Button kind={pending ? 'soft' : 'primary'} big color={edit.color} icon={edit.icon} label={edit.label} onPress={onEdit} style={pending ? undefined : { flex: 1 }} />
+          {/* 編輯只放圖示、靠左，主要的「我知道了」留給右邊 */}
+          <Button kind="soft" big color={edit.color} icon={edit.icon} accessibilityLabel={edit.label} onPress={onEdit} />
           {pending ? (
             <Button big style={{ flex: 1 }} icon="checkmark" label="我知道了" color={meta.color} onPress={onAck} />
           ) : null}

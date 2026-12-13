@@ -121,9 +121,12 @@ export function Button({
   disabled,
   style,
   big,
+  accessibilityLabel,
 }: {
-  label: string;
+  /** 沒給就是只有圖示的圓形按鈕（要給 accessibilityLabel） */
+  label?: string;
   icon?: IconName;
+  accessibilityLabel?: string;
   onPress?: () => void;
   kind?: 'primary' | 'ghost' | 'soft';
   color?: string;
@@ -138,9 +141,12 @@ export function Button({
     <Squishy
       onPress={onPress}
       disabled={disabled || busy}
+      accessibilityRole="button"
+      accessibilityLabel={accessibilityLabel ?? label}
       style={[
         s.btn,
         big && s.btnBig,
+        !label && { paddingHorizontal: 0, width: big ? 56 : 42 },
         kind === 'primary' && { backgroundColor: tint, borderBottomWidth: 4, borderBottomColor: '#00000022' },
         kind === 'soft' && { backgroundColor: tint + '1F' },
         style,
@@ -150,7 +156,7 @@ export function Button({
       ) : (
         <>
           {icon ? <Ionicons name={icon} size={big ? 22 : 18} color={fg} /> : null}
-          <Text style={[s.btnText, big && s.btnTextBig, { color: fg }]}>{label}</Text>
+          {label ? <Text style={[s.btnText, big && s.btnTextBig, { color: fg }]}>{label}</Text> : null}
         </>
       )}
     </Squishy>

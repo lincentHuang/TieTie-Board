@@ -40,3 +40,4 @@
 - 2026-12-13：LINE 機器人也認得沒有連結、只有「邀請碼：XXXXXX」的邀請文字來綁定群組（App 版沒設 LIFF ID 時邀請只有邀請碼）（api/line-webhook.ts、scripts/test-line-bot.ts）
 - 2026-12-13：EAS preview 環境補上 EXPO_PUBLIC_LIFF_ID（App 版邀請訊息才會帶 LINE 連結），發布 OTA 更新到 preview channel（Android，runtime 435a8b1，update group 706b5d36）；機器人修正推上 main（c7421cf）並部署
 - 2026-12-13：LINE 機器人支援在群組回覆照片寫「公告／記事」，照片縮成 720px 記成便利貼照片（api/line-webhook.ts、scripts/test-line-bot.ts、加裝 sharp）
+- 2026-12-13：排隊模式點一下卡片就展開檢視；檢視視窗的編輯改成只有圖示、靠左（CanvasItem.tsx、ItemViewer.tsx、ui.tsx Button 支援只有圖示）

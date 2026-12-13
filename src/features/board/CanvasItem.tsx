@@ -481,6 +481,11 @@ export function CanvasItem({
     }
     lastTap.set({ at: now, x: e.absoluteX, y: e.absoluteY });
     scheduleOnRN(onTap, id);
+    // 排隊時點一下就展開（同時也選起來，關掉之後底下的工具列還在）
+    if (queued && !multi) {
+      lastTap.set({ at: 0, x: 0, y: 0 });
+      scheduleOnRN(open, id);
+    }
   });
 
   // 放大到待辦的字夠大：點一項就打勾 / 取消（點卡片其他地方照舊選取、點兩下打開）
